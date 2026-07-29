@@ -1,0 +1,32 @@
+# CCS IDE
+.settings/
+.cproject
+.project
+.ccsproject
+*.ccsproject
+.DS_Store
+
+# Build outputs
+Debug/
+Release/
+*.o
+*.a
+*.out
+*.elf
+*.hex
+*.bin
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Temporary files
+*.tmp
+*.log
