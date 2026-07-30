@@ -38,13 +38,14 @@
 #include "key.h"
 #include "motor.h"
 #include "huidu.h"
+#include "task.h"
 
 int status = 0;
-extern float target_speed_1;
-extern float target_speed_2;
+extern volatile float target_speed_1;
+extern volatile float target_speed_2;
 extern uint8_t huidu_value[];
-extern float speed_1;
-extern float speed_2;
+extern volatile float speed_1;
+extern volatile float speed_2;
 extern volatile uint8_t open_loop_test;
 
 // 开环测试给两个电机的固定占空比 (0~4000)
@@ -59,6 +60,8 @@ int main(void)
     OLED_Clear();
     // NVIC_EnableIRQ(PRINT_INST_INT_IRQN);
     // NVIC_EnableIRQ(KEY_INT_IRQN);
+    // 必须在 SYSCFG_DL_init() 之后：把 KEY9/KEY10 从下拉+上升沿中断改成上拉+轮询
+    key_init();
     NVIC_EnableIRQ(GPIO_MULTIPLE_GPIOB_INT_IRQN);
     NVIC_EnableIRQ(DC_MOTOR_GPIOA_INT_IRQN);
     DL_ADC12_enableConversions(xuanniu_INST);
@@ -73,32 +76,65 @@ int main(void)
     // === 闭环寻迹模式 ===
     open_loop_test = 0;
 
-    char huidu_buf[] = "00000\n";
+    // 顺序必须与 task_state_t 一致，少一项就会越界读
+    static const char *state_name[] = {"IDLE", "LAUNCH", "RUN", "DIST", "STOP"};
+
+    char uart_buf[64];
     char oled_buf[24];
     while (1) {
-        huidu_get_value();
+        // 灰度采样已收敛到 PID 中断里，主循环只读不采
+        task_state_t st = task_get_state();
+        uint32_t dist = motor_get_distance_mm();
+        uint32_t ticks = task_get_elapsed_ticks();
+        // 整数运算算出秒和百分秒，避免 sprintf 的 %f
+        uint32_t sec = ticks / 100;
+        uint32_t csec = ticks % 100;
 
-        // UART 调试输出
-        sprintf(huidu_buf, "%d%d%d%d%d\n", huidu_value[0], huidu_value[1], huidu_value[2], huidu_value[3], huidu_value[4]);
-        UART_send_string(DEBUG_INST, huidu_buf);
-
-        // OLED 显示：灰度值 / 目标速度 / 实际轮速
-        // 行0 (y=0):  GR: L2 L1  M R1 R2
-        sprintf(oled_buf, "GR:%d%d%d%d%d",
+        // UART: 状态 + 里程 + 灰度，方便回放定位
+        sprintf(uart_buf, "%s D:%lu T:%lu.%02lu G:%d%d%d%d%d\n",
+                state_name[st], (unsigned long)dist,
+                (unsigned long)sec, (unsigned long)csec,
                 huidu_value[0], huidu_value[1], huidu_value[2],
                 huidu_value[3], huidu_value[4]);
-        OLED_ShowString(0, 0, (u8 *)oled_buf, 12);
+        UART_send_string(DEBUG_INST, uart_buf);
 
-        // 行1 (y=13): 目标速度 (由 adjust_motor 根据灰度设置)
-        sprintf(oled_buf, "T1:%-4d T2:%-4d",
-                (int)target_speed_1, (int)target_speed_2);
-        OLED_ShowString(0, 13, (u8 *)oled_buf, 12);
+        OLED_Clear();
+        if (st == TASK_IDLE) {
+            OLED_ShowString(0, 0,  (u8 *)"READY  KEY10:RST", 12);
+            OLED_ShowString(0, 13, (u8 *)"KEY9 :LAP", 12);
+            sprintf(oled_buf, "KEY3 :DIST %dmm", TARGET_DIST_MM);
+            OLED_ShowString(0, 26, (u8 *)oled_buf, 12);
+            sprintf(oled_buf, "LAST:%lumm", (unsigned long)task_get_last_dist_mm());
+            OLED_ShowString(0, 39, (u8 *)oled_buf, 12);
+        }
+        else if (st == TASK_STOPPED) {
+            OLED_ShowString(0, 0, (u8 *)"FINISH", 12);
+            sprintf(oled_buf, "T:%lu.%02lus",
+                    (unsigned long)sec, (unsigned long)csec);
+            OLED_ShowString(0, 13, (u8 *)oled_buf, 12);
+            sprintf(oled_buf, "D:%lumm", (unsigned long)dist);
+            OLED_ShowString(0, 26, (u8 *)oled_buf, 12);
+            OLED_ShowString(0, 39, (u8 *)"KEY9/KEY3: AGAIN", 12);
+        }
+        else {
+            // 行驶中：状态 / 计时 / 灰度+里程 / 轮速
+            sprintf(oled_buf, "%-6s T:%lu.%02lu",
+                    state_name[st], (unsigned long)sec, (unsigned long)csec);
+            OLED_ShowString(0, 0, (u8 *)oled_buf, 12);
 
-        // 行2 (y=26): 编码器计算实际轮速 mm/s
-        sprintf(oled_buf, "S1:%-4d S2:%-4d",
-                (int)speed_1, (int)speed_2);
-        OLED_ShowString(0, 26, (u8 *)oled_buf, 12);
+            sprintf(oled_buf, "GR:%d%d%d%d%d D:%lu",
+                    huidu_value[0], huidu_value[1], huidu_value[2],
+                    huidu_value[3], huidu_value[4], (unsigned long)dist);
+            OLED_ShowString(0, 13, (u8 *)oled_buf, 12);
 
+            sprintf(oled_buf, "T1:%-4d T2:%-4d",
+                    (int)target_speed_1, (int)target_speed_2);
+            OLED_ShowString(0, 26, (u8 *)oled_buf, 12);
+
+            sprintf(oled_buf, "S1:%-4d S2:%-4d",
+                    (int)speed_1, (int)speed_2);
+            OLED_ShowString(0, 39, (u8 *)oled_buf, 12);
+        }
         OLED_Refresh();
 
         delay_ms(200);

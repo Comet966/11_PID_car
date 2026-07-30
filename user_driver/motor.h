@@ -47,9 +47,24 @@
 
 #include "ti_msp_dl_config.h"
 #include "huidu.h"
+#include "key.h"
+#include "task.h"
 
 void motor_init(uint8_t motor_id);
 void motor_set_duty(uint8_t motor_id, uint32_t duty);
 void motor_set_direction(uint8_t motor_id, uint8_t direction);
+
+void calculate_speed(uint8_t motor_id);
+void DC_MOTOR_PID(uint8_t motor_id);
+
+// 短刹 + PI 累加器归零
+void motor_brake(void);
+
+// 双轮均值里程 mm
+uint32_t motor_get_distance_mm(void);
+void motor_reset_distance(void);
+
+// 10ms 时基，由 MOTOR_PID_INST_IRQHandler 自增
+extern volatile uint32_t g_tick_10ms;
 
 #endif // MOTOR_H

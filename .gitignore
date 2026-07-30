@@ -1,32 +1,21 @@
-# CCS IDE
-.settings/
-.cproject
-.project
-.ccsproject
-*.ccsproject
-.DS_Store
-
-# Build outputs
+# CCS build artifacts
 Debug/
 Release/
-*.o
-*.a
 *.out
-*.elf
-*.hex
-*.bin
+*.map
+*.o
+*.d
 
-# IDE
+# CCS project files
+.metadata/
+RemoteSystemsTempFiles/
+
+# IDE configuration
+.ccsproject
+.cproject
+.project
+.settings/
 .vscode/
-.idea/
-*.swp
-*.swo
-*~
 
-# OS
-Thumbs.db
+# macOS
 .DS_Store
-
-# Temporary files
-*.tmp
-*.log

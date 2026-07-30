@@ -34,21 +34,17 @@ extern float target_speed_2;
 static float last_line_error = 0;
 
 // 电机1=左轮，电机2=右轮
+// 纯循迹：只负责把目标速度算出来。停车决策权全部归 task.c 的状态机，
+// 这里不再有 cnt==5 停车分支 —— 否则起点压在启停线上时会把目标速度清零，车永远开不走。
+// 灰度采样由 PID 中断统一在每周期开头做一次，本函数不再自行采样。
 void adjust_motor()
 {
-    huidu_get_value();
     uint8_t L2=huidu_value[0], L1=huidu_value[1], M=huidu_value[2], R1=huidu_value[3], R2=huidu_value[4];
     uint8_t cnt = L2 + L1 + M + R1 + R2;
 
     motor_set_direction(1, 1);
     motor_set_direction(2, 1);
 
-    // 全1: 十字/终点线, 停车
-    if(cnt == 5) {
-        target_speed_1 = 0;
-        target_speed_2 = 0;
-        return;
-    }
     // 全0: 丢线, 保持上一次的目标继续找线(不修改 target)
     if(cnt == 0) {
         return;

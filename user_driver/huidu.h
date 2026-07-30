@@ -18,4 +18,6 @@
 void huidu_get_value();
 void adjust_motor();
 
+extern uint8_t huidu_value[];
+
 #endif
